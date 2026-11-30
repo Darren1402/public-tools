@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue?logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-lightgrey)
-![Version](https://img.shields.io/badge/Version-1.0.0-green)
+![Version](https://img.shields.io/badge/Version-1.1.0-green)
 
 GUI tool that scans the `nsg_rules` CSVs in the Terraform NP GCC repo and exports every NSG rule that matches one or more ports to Excel. One tab per VNET, plus a Summary tab.
 
@@ -14,6 +14,7 @@ GUI tool that scans the `nsg_rules` CSVs in the Terraform NP GCC repo and export
 - Filter by direction (Inbound / Outbound) and access (Allow / Deny)
 - Auto-detects VNET folders, with a name filter (e.g. `NPAL`) and select/clear buttons
 - Excel output with frozen headers, auto filters and rules sorted by NSG and priority
+- Skips backup CSVs (file name contains `backup`) by default, toggle in the GUI
 - Version shown in the window title
 
 ## Requirements
@@ -47,7 +48,7 @@ Any CSV with `nsg` in the file name, with these columns:
 local_id, name, priority, direction, access, protocol, port, source, dest, nsg, description
 ```
 
-The VNET name is taken from the nearest parent folder starting with `VNET`. If none is found, the CSV's parent folder name is used.
+Each CSV is grouped under its top-level folder in the repo, e.g. `VNETPRDIA-NPAL` or `cmt-20170016-Empty_NPalDEVIE`.
 
 ## Output
 
@@ -61,6 +62,12 @@ The VNET name is taken from the nearest parent folder starting with `VNET`. If n
 Default file name: `nsg_port_<ports>_<YYYYMMDD_HHMM>.xlsx`
 
 ## Changelog
+
+### v1.1.0
+- Fixed: CSVs in `cmt-*` folders were grouped under their subfolder name instead of the cmt folder
+- VNET list now grouped by top-level repo folder and sorted case-insensitively
+- Added option to skip backup CSVs (on by default)
+- Skips `.git` and `.terraform` folders
 
 ### v1.0.0
 - Initial release
