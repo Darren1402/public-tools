@@ -20,7 +20,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 COLUMNS = ["local_id", "name", "priority", "direction", "access",
            "protocol", "port", "source", "dest", "nsg", "description"]
 ANY_PORT = {"*", "any"}
@@ -82,25 +82,29 @@ def read_csv(path):
 
 
 def vnet_name_for(path, root):
-    """Nearest parent folder starting with VNET, else the parent folder."""
+    """Top-level folder under the repo root (e.g. VNETPRDIA-NPAL or
+    cmt-20170016-Empty_NPalDEVIE). If the root itself is that folder, use it."""
+    root_name = os.path.basename(os.path.normpath(root))
+    if root_name.upper().startswith(("VNET", "CMT-")):
+        return root_name
     rel_parts = os.path.relpath(os.path.dirname(path), root).split(os.sep)
-    for part in reversed(rel_parts):
-        if part.upper().startswith("VNET"):
-            return part
-    return rel_parts[-1] if rel_parts[-1] != "." else os.path.basename(root)
+    return rel_parts[0] if rel_parts[0] != "." else root_name
 
 
-def find_csvs(root):
+def find_csvs(root, skip_backup=True):
     """Return {vnet_name: [csv paths]} for CSVs with 'nsg' in the file name."""
     found = {}
-    for dirpath, _, files in os.walk(root):
-        if ".git" in dirpath.split(os.sep):
-            continue
+    for dirpath, dirnames, files in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in (".git", ".terraform")]
         for fn in files:
-            if fn.lower().endswith(".csv") and "nsg" in fn.lower():
-                path = os.path.join(dirpath, fn)
-                found.setdefault(vnet_name_for(path, root), []).append(path)
-    return dict(sorted(found.items()))
+            low = fn.lower()
+            if not (low.endswith(".csv") and "nsg" in low):
+                continue
+            if skip_backup and "backup" in low:
+                continue
+            path = os.path.join(dirpath, fn)
+            found.setdefault(vnet_name_for(path, root), []).append(path)
+    return dict(sorted(found.items(), key=lambda kv: kv[0].lower()))
 
 
 def search(vnet_files, search_ports, include_any, direction="All", access="All"):
@@ -212,6 +216,7 @@ class App(tk.Tk):
         self.ports = tk.StringVar(value="80")
         self.filter_text = tk.StringVar()
         self.include_any = tk.BooleanVar(value=False)
+        self.skip_backup = tk.BooleanVar(value=True)
         self.direction = tk.StringVar(value="All")
         self.access = tk.StringVar(value="All")
         self._build()
@@ -223,6 +228,8 @@ class App(tk.Tk):
         f1.pack(fill="x", **pad)
         ttk.Entry(f1, textvariable=self.root_dir).pack(side="left", fill="x", expand=True, padx=4, pady=4)
         ttk.Button(f1, text="Browse", command=self.browse).pack(side="left", padx=4)
+        ttk.Checkbutton(self, text="Skip backup CSVs (file name contains 'backup')",
+                        variable=self.skip_backup, command=self.rescan).pack(anchor="w", padx=12)
 
         f2 = ttk.LabelFrame(self, text="2. Search")
         f2.pack(fill="x", **pad)
@@ -266,7 +273,13 @@ class App(tk.Tk):
         if not d:
             return
         self.root_dir.set(d)
-        self.vnet_files = find_csvs(d)
+        self.rescan()
+
+    def rescan(self):
+        d = self.root_dir.get()
+        if not d or not os.path.isdir(d):
+            return
+        self.vnet_files = find_csvs(d, self.skip_backup.get())
         self.vnet_vars = {v: tk.BooleanVar(value=False) for v in self.vnet_files}
         self.render_vnets()
         n = sum(len(p) for p in self.vnet_files.values())
