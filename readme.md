@@ -1,1 +1,6 @@
-
+resources
+| where type =~ 'microsoft.network/virtualnetworks'
+| where name in~ ("vnetprd-pri-endpt","vnetprdez","vnetprdgw","vnetprdia-alz-apim","vnetprdia-alz-app","vnetprdia-daisy","vnetprdia-npal","vnetprdia-sec","vnetprdia-spt-dnet","vnetprdiac","vnetprdie","vnetprdie-aca","vnetprdie-aiapp","vnetprdie-alz-apim","vnetprdie-alz-app","vnetprdie-alzapim","vnetprdie-devops","vnetprdie-npal","vnetprdie-spt-dnet","vnetprdiec","vnetprdiz","vnetprdld","cmt-20170006-empty","cmt-20170012-empty","cmt-20170013-empty","cmt-20170014-empty","cmt-20170015-empty","cmt-20170018-empty","cmt-20170019-empty","cmt-20170020-empty","vnetuat-pri-endpt","vnetuatez","vnetuatia-alz-apim","vnetuatia-alz-app","vnetuatia-daisy","vnetuatia-npal","vnetuatia-spt-dnet","vnetuatiac","vnetuatie","vnetuatie-aca","vnetuatie-aiapp","vnetuatie-alz-apim","vnetuatie-alz-app","vnetuatie-alzapim","vnetuatie-npal","vnetuatie-spt-dnet","vnetuatiec","vnetuatiz","vnetuatld","vnetuatia-alz-agent","vnetuatie-alz-agent","cmt-20170005-empty","cmt-20170009-empty","cmt-20170010-empty","cmt-20170011-empty","cmt-20170016-empty","cmt-20170017-empty")
+| extend peeredToMGT = iff(tostring(properties.virtualNetworkPeerings) contains '/virtualnetworks/vnetprdmgt"', 'YES', 'NO')
+| project vnet = name, resourceGroup, subscriptionId, peeredToMGT
+| order by peeredToMGT asc, vnet asc
