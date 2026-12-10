@@ -37,7 +37,8 @@ It helps:
 | Forwarded traffic | Shows "Allow forwarded traffic" (Y/N) on each side, so new peerings can match existing ones |
 | Summary | The status bar shows how many VNets fall into each Result |
 | Filter | Type in the filter box and only matching rows stay visible, for example `NOT PEERED` or `VNETUAT` |
-| Copy a single value | Double-click any cell to copy just that value |
+| Copy a single value | Double-click any cell to copy just that value, or right-click for a menu: copy the cell, the whole row, or every value in that column |
+| Right-click in input boxes | Cut, Copy, Paste and Select all in the Hub VNet, Target VNets and Filter boxes |
 | Copy and export | Copy the results to the clipboard (pastes into Excel or a ticket) or export them to a CSV |
 | Pagination | Automatically pages through Resource Graph results past the 1,000-row limit |
 | Read-only | No changes made to any Azure resource |
@@ -138,7 +139,7 @@ python vnet_peering_check_gui.py
 3. Paste the target VNet names into the box. Leave it empty to check the hub against every VNet you can see.
 4. Click **Check peerings**. The results table fills in, with problems at the top, and the status bar shows a count per Result.
 5. Use the **Filter** box to narrow the results down, for example `NOT PEERED`. Press Esc in the filter box to show everything again.
-6. Double-click a cell to copy one value. Click **Copy results** to paste into a ticket or Excel, or **Export CSV** to save them. **Clear** empties the box, the results and the filter.
+6. Double-click a cell to copy one value, or right-click it to copy the cell, row or whole column. Click **Copy results** to paste into a ticket or Excel, or **Export CSV** to save them. **Clear** empties the box, the results and the filter.
 
 Keyboard shortcuts:
 
@@ -148,6 +149,7 @@ Keyboard shortcuts:
 | Clear the filter (while in the filter box) | Esc | Esc |
 | Copy one value | Double-click the cell | Double-click the cell |
 | Copy the selected result rows | Cmd+C | Ctrl+C |
+| Copy menu (cell, row, column) | Right-click (or Ctrl+click) | Right-click |
 
 ---
 
