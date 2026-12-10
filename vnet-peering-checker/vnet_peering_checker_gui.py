@@ -220,8 +220,8 @@ class App(tk.Tk):
 
         ttk.Label(top, text="Hub VNet:").grid(row=0, column=0, sticky="w")
         self.hub_var = tk.StringVar(value="VNETPRDMGT")
-        ttk.Entry(top, textvariable=self.hub_var, width=30).grid(
-            row=0, column=1, sticky="w", padx=(5, 0))
+        self.hub_entry = ttk.Entry(top, textvariable=self.hub_var, width=30)
+        self.hub_entry.grid(row=0, column=1, sticky="w", padx=(5, 0))
 
         ttk.Label(top, text="Target VNets (one per line, or comma separated). "
                             "Leave empty to check every VNet:").grid(
@@ -269,6 +269,28 @@ class App(tk.Tk):
         self.filter_entry.bind("<Escape>", lambda e: self.filter_var.set(""))
         self.tree.bind(f"<{mod}-c>", self.on_copy_selected)
         self.tree.bind("<Double-1>", self.on_copy_cell)
+
+        # right-click menu on results
+        self.menu = tk.Menu(self, tearoff=0)
+        self.menu.add_command(label="Copy cell", command=lambda: self._copy_ctx("cell"))
+        self.menu.add_command(label="Copy row", command=lambda: self._copy_ctx("row"))
+        self.menu.add_command(label="Copy column", command=lambda: self._copy_ctx("column"))
+        self._ctx = (None, None)
+        for btn in ("<Button-3>", "<Button-2>") if sys.platform == "darwin" else ("<Button-3>",):
+            self.tree.bind(btn, self.on_right_click)
+        if sys.platform == "darwin":
+            self.tree.bind("<Control-Button-1>", self.on_right_click)
+
+        # right-click Cut/Copy/Paste on the input boxes
+        self.edit_menu = tk.Menu(self, tearoff=0)
+        for label, ev in (("Cut", "<<Cut>>"), ("Copy", "<<Copy>>"),
+                          ("Paste", "<<Paste>>"), ("Select all", "<<SelectAll>>")):
+            self.edit_menu.add_command(
+                label=label, command=lambda e=ev: self._edit_target.event_generate(e))
+        self._edit_target = None
+        for w in (self.targets, self.filter_entry, self.hub_entry):
+            for btn in ("<Button-3>", "<Button-2>") if sys.platform == "darwin" else ("<Button-3>",):
+                w.bind(btn, self.on_edit_right_click)
 
     # actions
     def on_check(self):
@@ -356,6 +378,44 @@ class App(tk.Tk):
             self.clipboard_clear()
             self.clipboard_append(str(values[idx]))
             self.status.set(f"Copied: {values[idx]}")
+
+    def on_right_click(self, event):
+        item = self.tree.identify_row(event.y)
+        col = self.tree.identify_column(event.x)
+        if not item:
+            return
+        self.tree.selection_set(item)
+        self._ctx = (item, int(col.replace("#", "")) - 1 if col else 0)
+        try:
+            self.menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.menu.grab_release()
+
+    def _copy_ctx(self, what):
+        item, idx = self._ctx
+        if item is None:
+            return
+        if what == "cell":
+            text = str(self.tree.item(item, "values")[idx])
+            msg = f"Copied: {text}"
+        elif what == "row":
+            text = "\t".join(str(v) for v in self.tree.item(item, "values"))
+            msg = "Copied row."
+        else:
+            vals = [str(self.tree.item(i, "values")[idx]) for i in self.tree.get_children()]
+            text = "\n".join(vals)
+            msg = f"Copied {len(vals)} values from '{COLUMNS[idx][1]}'."
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status.set(msg)
+
+    def on_edit_right_click(self, event):
+        self._edit_target = event.widget
+        event.widget.focus_set()
+        try:
+            self.edit_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.edit_menu.grab_release()
 
     def on_export(self):
         rows = self._visible()
