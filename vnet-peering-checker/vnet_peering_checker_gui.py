@@ -95,10 +95,12 @@ def run_graph_query(query):
         try:
             with os.fdopen(fd, "w") as f:
                 json.dump(body, f)
+            # On Windows, stop az.cmd from flashing a console window
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
             proc = subprocess.run(
                 [az, "rest", "--method", "post", "--url", ARG_URL,
                  "--body", "@" + path, "--output", "json"],
-                capture_output=True, text=True)
+                capture_output=True, text=True, creationflags=flags)
         finally:
             os.remove(path)
         if proc.returncode != 0:
@@ -453,7 +455,7 @@ class App(tk.Tk):
         if not rows:
             return
         path = filedialog.asksaveasfilename(defaultextension=".csv",
-                                            initialfile="vnet_peering_check.csv",
+                                            initialfile="vnet_peering_checker.csv",
                                             filetypes=[("CSV", "*.csv")])
         if not path:
             return
