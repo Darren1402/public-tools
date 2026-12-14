@@ -12,7 +12,7 @@ All tabs share ONE Azure login check and ONE data pull (subscriptions, VNets,
 subnets, peerings, load balancers, ASGs). Switching tabs never reloads data.
 Click "Refresh data" to re-pull it.
 
-v0.5.0: all four tools ported.
+v0.5.1: all four tools ported. VNet Peering updated to v1.1.0 (link settings + issues).
 
 Read-only. Only reads from Azure (az account show, Resource Graph via az rest).
 Requires: Python 3 with tkinter, Azure CLI logged in (az login). Standard library only.
@@ -21,7 +21,7 @@ Run: python3 ultimate_azure_network_toolkit.py
      Windows: rename to .pyw and double-click to open with no console window.
 """
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 APP_NAME = "Ultimate Azure Network Toolkit"
 
 import csv
@@ -863,7 +863,7 @@ class LookupTab(ToolTab):
 
 
 # --------------------------------------------------------------------------
-# Tab 4: VNet Peering (ported from vnet_peering_checker_gui.py v1.0.0)
+# Tab 4: VNet Peering (ported from vnet_peering_checker_gui.py v1.1.0)
 # --------------------------------------------------------------------------
 
 PEER_COLUMNS = [
@@ -873,7 +873,11 @@ PEER_COLUMNS = [
     ("vnet_to_hub", "VNet -> Hub", 110),
     ("result", "Result", 120),
     ("overlap", "Address overlap", 170),
+    ("access", "Access (hub/vnet)", 120),
     ("fwd", "Fwd traffic (hub/vnet)", 140),
+    ("gwt", "GW transit (hub/vnet)", 140),
+    ("rgw", "Remote GW (hub/vnet)", 140),
+    ("issues", "Issues", 320),
 ]
 PEER_RESULT_ORDER = {"NOT FOUND": 0, "NOT PEERED": 1, "ONE-SIDED": 2, "NOT CONNECTED": 3, "OK": 4}
 
@@ -913,15 +917,13 @@ def analyze_peering(vnets, sub_names, hub_name, targets):
     if not targets:
         targets = sorted(v["name"] for v in vnets if v["id"].lower() != hub["id"].lower())
 
-    def fw(x):
-        return "-" if not x else ("Y" if x.get("allowForwardedTraffic") else "N")
-
     rows = []
     for t in targets:
         matches = by_name.get(t.lower(), [])
         if not matches:
             rows.append({"vnet": t, "subscription": "", "hub_to_vnet": "-", "vnet_to_hub": "-",
-                         "result": "NOT FOUND", "overlap": "", "fwd": ""})
+                         "result": "NOT FOUND", "overlap": "", "access": "", "fwd": "", "gwt": "",
+                         "rgw": "", "issues": ""})
             continue
         for v in matches:
             a = _find_link(hub, v["id"])
@@ -938,10 +940,37 @@ def analyze_peering(vnets, sub_names, hub_name, targets):
                 result = "NOT CONNECTED"
             overlaps = sorted({f"{h} / {n}" for h in hub_nets for n in _vnet_prefixes(v)
                                if h.version == n.version and h.overlaps(n)})
+
+            def flag(x, key, default):
+                return "-" if not x else ("Y" if x.get(key, default) else "N")
+
+            def pair(key, default=False):
+                return f"{flag(a, key, default)} / {flag(b, key, default)}"
+
+            # Link settings that block traffic or are invalid.
+            issues = []
+            if a and b:
+                if not a.get("allowVirtualNetworkAccess", True):
+                    issues.append("Allow access OFF on hub side: traffic blocked")
+                if not b.get("allowVirtualNetworkAccess", True):
+                    issues.append("Allow access OFF on VNet side: traffic blocked")
+                a_rgw, b_rgw = a.get("useRemoteGateways"), b.get("useRemoteGateways")
+                if a_rgw and b_rgw:
+                    issues.append("Both sides use remote gateway (invalid)")
+                if a_rgw and not b.get("allowGatewayTransit"):
+                    issues.append("Hub uses remote gateway but VNet has gateway transit OFF")
+                if b_rgw and not a.get("allowGatewayTransit"):
+                    issues.append("VNet uses remote gateway but hub has gateway transit OFF")
+
             rows.append({"vnet": v["name"],
                          "subscription": sub_names.get(v["subscriptionId"], v["subscriptionId"]),
                          "hub_to_vnet": a_state, "vnet_to_hub": b_state, "result": result,
-                         "overlap": "; ".join(overlaps), "fwd": f"{fw(a)} / {fw(b)}"})
+                         "overlap": "; ".join(overlaps),
+                         "access": pair("allowVirtualNetworkAccess", True),   # Azure default is ON
+                         "fwd": pair("allowForwardedTraffic"),
+                         "gwt": pair("allowGatewayTransit"),
+                         "rgw": pair("useRemoteGateways"),
+                         "issues": "; ".join(issues)})
     rows.sort(key=lambda r: (PEER_RESULT_ORDER.get(r["result"], 9), r["vnet"].lower()))
     return rows, None
 
@@ -959,7 +988,9 @@ def parse_name_list(text):
 class PeeringTab(ToolTab):
     title = "VNet Peering"
     description = ("Check a hub VNet against target VNets: peering on both sides, connection "
-                   "state, forwarded traffic and address space overlaps.")
+                   "state, address space overlaps, and each link's settings (allow access, "
+                   "forwarded traffic, gateway transit, remote gateway), flagging combinations "
+                   "that block traffic or are invalid.")
 
     def build(self):
         self.root = self.app.root
@@ -1003,17 +1034,22 @@ class PeeringTab(ToolTab):
         self.tree = ttk.Treeview(mid, columns=[c[0] for c in PEER_COLUMNS], show="headings")
         for key, label, width in PEER_COLUMNS:
             self.tree.heading(key, text=label)
-            self.tree.column(key, width=width, anchor="w")
+            self.tree.column(key, width=width, minwidth=60, anchor="w", stretch=False)
         ys = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=ys.set)
-        self.tree.pack(side="left", fill="both", expand=True)
-        ys.pack(side="right", fill="y")
+        xs = ttk.Scrollbar(mid, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        ys.grid(row=0, column=1, sticky="ns")
+        xs.grid(row=1, column=0, sticky="ew")
+        mid.rowconfigure(0, weight=1)
+        mid.columnconfigure(0, weight=1)
         # Text colours (not row backgrounds), so rows stay readable in dark mode too.
         self.tree.tag_configure("OK", foreground="#32b45a")
         self.tree.tag_configure("NOT PEERED", foreground="#f04438")
         self.tree.tag_configure("ONE-SIDED", foreground="#f79009")
         self.tree.tag_configure("NOT CONNECTED", foreground="#f79009")
         self.tree.tag_configure("NOT FOUND", foreground="#8c959f")
+        self.tree.tag_configure("ISSUE", foreground="#ff7a45")      # setting problem, even if Connected
 
         self.info_var = tk.StringVar(value="Waiting for Azure data...")
         ttk.Label(self, textvariable=self.info_var).pack(fill="x", pady=(6, 0))
@@ -1027,6 +1063,25 @@ class PeeringTab(ToolTab):
         self._ctx = (None, None)
         for seq in ("<Button-3>", "<Button-2>", "<Control-Button-1>") if IS_MAC else ("<Button-3>",):
             self.tree.bind(seq, self.on_right_click)
+
+        # Right-click Cut / Copy / Paste on the input boxes.
+        self.edit_menu = tk.Menu(self.root, tearoff=0)
+        for label, ev in (("Cut", "<<Cut>>"), ("Copy", "<<Copy>>"),
+                          ("Paste", "<<Paste>>"), ("Select all", "<<SelectAll>>")):
+            self.edit_menu.add_command(label=label,
+                                       command=lambda e=ev: self._edit_target.event_generate(e))
+        self._edit_target = None
+        for w in (self.targets, self.filter_entry, self.hub_entry):
+            for seq in ("<Button-3>", "<Button-2>") if IS_MAC else ("<Button-3>",):
+                w.bind(seq, self.on_edit_right_click)
+
+    def on_edit_right_click(self, event):
+        self._edit_target = event.widget
+        event.widget.focus_set()
+        try:
+            self.edit_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.edit_menu.grab_release()
 
     def _on_find(self, event):
         try:
@@ -1067,7 +1122,9 @@ class PeeringTab(ToolTab):
         overlap = sum(1 for r in rows if r["overlap"])
         summary = "  |  ".join(f"{k}: {counts[k]}" for k in
                                sorted(counts, key=lambda k: PEER_RESULT_ORDER.get(k, 9)))
+        issue_n = sum(1 for r in rows if r.get("issues"))
         extra = f"  |  OVERLAP: {overlap}" if overlap else ""
+        extra += f"  |  SETTING ISSUES: {issue_n}" if issue_n else ""
         self.info_var.set(f"{len(rows)} checked ({len(store.vnets)} VNets visible)  |  {summary}{extra}")
 
     def _visible(self):
@@ -1079,7 +1136,8 @@ class PeeringTab(ToolTab):
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
         for r in self._visible():
-            self.tree.insert("", "end", values=[r[c[0]] for c in PEER_COLUMNS], tags=(r["result"],))
+            tag = "ISSUE" if r.get("issues") else r["result"]
+            self.tree.insert("", "end", values=[r[c[0]] for c in PEER_COLUMNS], tags=(tag,))
 
     def on_clear(self):
         self.targets.delete("1.0", "end")
@@ -1142,7 +1200,7 @@ class PeeringTab(ToolTab):
         rows = self._visible()
         if not rows:
             return
-        path = filedialog.asksaveasfilename(defaultextension=".csv", initialfile="vnet_peering_check.csv",
+        path = filedialog.asksaveasfilename(defaultextension=".csv", initialfile="vnet_peering_checker.csv",
                                             filetypes=[("CSV", "*.csv")])
         if not path:
             return
