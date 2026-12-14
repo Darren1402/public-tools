@@ -5,7 +5,9 @@ Checks whether a hub VNet (e.g. VNETPRDMGT) is peered with a list of target
 VNets, looking at BOTH sides of each peering:
   - hub    -> target link (exists? state?)
   - target -> hub    link (exists? state?)
-Also flags address space overlaps between the hub and each target.
+Also flags address space overlaps, and shows each link's settings
+(allow access, forwarded traffic, gateway transit, use remote gateway),
+flagging combinations that block traffic or are invalid.
 
 Read-only. Uses Azure Resource Graph through the Azure CLI (`az rest`),
 so it sees every subscription your account can read in one call.
@@ -34,7 +36,7 @@ except ImportError:
     sys.exit(1)
 
 APP_NAME = "VNet Peering Checker"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 ARG_URL = ("https://management.azure.com/providers/"
            "Microsoft.ResourceGraph/resources?api-version=2022-10-01")
@@ -60,7 +62,11 @@ COLUMNS = [
     ("vnet_to_hub", "VNet -> Hub", 110),
     ("result", "Result", 120),
     ("overlap", "Address overlap", 170),
+    ("access", "Access (hub/vnet)", 120),
     ("fwd", "Fwd traffic (hub/vnet)", 140),
+    ("gwt", "GW transit (hub/vnet)", 140),
+    ("rgw", "Remote GW (hub/vnet)", 140),
+    ("issues", "Issues", 320),
 ]
 
 RESULT_ORDER = {"NOT FOUND": 0, "NOT PEERED": 1, "ONE-SIDED": 2,
@@ -154,7 +160,8 @@ def analyze(vnets, sub_names, hub_name, targets):
         if not matches:
             rows.append({"vnet": t, "subscription": "", "hub_to_vnet": "-",
                          "vnet_to_hub": "-", "result": "NOT FOUND",
-                         "overlap": "", "fwd": ""})
+                         "overlap": "", "access": "", "fwd": "", "gwt": "",
+                         "rgw": "", "issues": ""})
             continue
         for v in matches:
             a = _find_link(hub, v["id"])
@@ -174,10 +181,27 @@ def analyze(vnets, sub_names, hub_name, targets):
             overlaps = sorted({f"{h} / {n}" for h in hub_nets
                                for n in _prefixes(v) if h.overlaps(n)})
 
-            def fw(x):
+            def flag(x, key):
                 if not x:
                     return "-"
-                return "Y" if x.get("allowForwardedTraffic") else "N"
+                return "Y" if x.get(key) else "N"
+
+            def pair(key):
+                return f"{flag(a, key)} / {flag(b, key)}"
+
+            issues = []
+            if a and b:
+                if not a.get("allowVirtualNetworkAccess", True):
+                    issues.append("Allow access OFF on hub side: traffic blocked")
+                if not b.get("allowVirtualNetworkAccess", True):
+                    issues.append("Allow access OFF on VNet side: traffic blocked")
+                a_rgw, b_rgw = a.get("useRemoteGateways"), b.get("useRemoteGateways")
+                if a_rgw and b_rgw:
+                    issues.append("Both sides use remote gateway (invalid)")
+                if a_rgw and not b.get("allowGatewayTransit"):
+                    issues.append("Hub uses remote gateway but VNet has gateway transit OFF")
+                if b_rgw and not a.get("allowGatewayTransit"):
+                    issues.append("VNet uses remote gateway but hub has gateway transit OFF")
 
             rows.append({
                 "vnet": v["name"],
@@ -186,7 +210,11 @@ def analyze(vnets, sub_names, hub_name, targets):
                 "vnet_to_hub": b_state,
                 "result": result,
                 "overlap": "; ".join(overlaps),
-                "fwd": f"{fw(a)} / {fw(b)}",
+                "access": pair("allowVirtualNetworkAccess"),
+                "fwd": pair("allowForwardedTraffic"),
+                "gwt": pair("allowGatewayTransit"),
+                "rgw": pair("useRemoteGateways"),
+                "issues": "; ".join(issues),
             })
 
     rows.sort(key=lambda r: (RESULT_ORDER.get(r["result"], 9), r["vnet"].lower()))
@@ -210,7 +238,7 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"{APP_NAME} v{VERSION}")
-        self.geometry("1150x680")
+        self.geometry("1500x700")
         self.rows = []
         self._build()
 
@@ -260,6 +288,7 @@ class App(tk.Tk):
         self.tree.tag_configure("ONE-SIDED", background="#fff2cc")
         self.tree.tag_configure("NOT CONNECTED", background="#fff2cc")
         self.tree.tag_configure("NOT FOUND", background="#e7e6e6")
+        self.tree.tag_configure("ISSUE", background="#fce4d6")
 
         self.status = tk.StringVar(value="Ready. Make sure you ran 'az login' first.")
         ttk.Label(self, textvariable=self.status, padding=10).pack(fill="x")
@@ -324,9 +353,11 @@ class App(tk.Tk):
         for r in rows:
             counts[r["result"]] = counts.get(r["result"], 0) + 1
         overlap = sum(1 for r in rows if r["overlap"])
+        issue_n = sum(1 for r in rows if r.get("issues"))
         summary = "  |  ".join(f"{k}: {counts[k]}" for k in
                                sorted(counts, key=lambda k: RESULT_ORDER.get(k, 9)))
         extra = f"  |  OVERLAP: {overlap}" if overlap else ""
+        extra += f"  |  SETTING ISSUES: {issue_n}" if issue_n else ""
         self.status.set(f"{len(rows)} checked ({vnet_count} VNets visible)  |  {summary}{extra}")
 
     def _visible(self):
@@ -338,8 +369,8 @@ class App(tk.Tk):
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
         for r in self._visible():
-            self.tree.insert("", "end", values=[r[c[0]] for c in COLUMNS],
-                             tags=(r["result"],))
+            tag = "ISSUE" if r.get("issues") else r["result"]
+            self.tree.insert("", "end", values=[r[c[0]] for c in COLUMNS], tags=(tag,))
 
     def on_clear(self):
         self.targets.delete("1.0", "end")
