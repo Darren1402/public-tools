@@ -12,7 +12,7 @@ All tabs share ONE Azure login check and ONE data pull (subscriptions, VNets,
 subnets, peerings, load balancers, ASGs). Switching tabs never reloads data.
 Click "Refresh data" to re-pull it.
 
-v0.5.1: all four tools ported. VNet Peering updated to v1.1.0 (link settings + issues).
+v1.0.0: first stable release. All four tools, VNet Peering at v1.1.0 (link settings + issues).
 
 Read-only. Only reads from Azure (az account show, Resource Graph via az rest).
 Requires: Python 3 with tkinter, Azure CLI logged in (az login). Standard library only.
@@ -21,7 +21,7 @@ Run: python3 ultimate_azure_network_toolkit.py
      Windows: rename to .pyw and double-click to open with no console window.
 """
 
-__version__ = "0.5.1"
+__version__ = "1.0.0"
 APP_NAME = "Ultimate Azure Network Toolkit"
 
 import csv
