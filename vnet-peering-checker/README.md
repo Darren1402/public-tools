@@ -4,7 +4,7 @@
 ![Azure CLI](https://img.shields.io/badge/Azure%20CLI-0078D4?style=flat&logo=microsoftazure&logoColor=white)
 
 ## Overview
-This tool checks whether a hub VNet (for example `VNETPRDMGT`) is peered with a list of target VNets, using the Azure Resource Graph. It checks **both sides** of every peering, shows the state of each link, and flags address space overlaps that would stop a peering from being created.
+This tool checks whether a hub VNet (for example `VNETPRDMGT`) is peered with a list of target VNets, using the Azure Resource Graph. It checks **both sides** of every peering, shows the state and settings of each link, flags address space overlaps that would stop a peering from being created, and flags setting combinations that block traffic or are invalid.
 
 It is a desktop window (GUI) where you paste VNet names and get a colour-coded results table.
 
@@ -20,6 +20,8 @@ This is designed for tickets that need VNet peering, for example connecting a ma
 It helps:
 - Find which VNets are not peered with the hub yet
 - Catch broken or half-built peerings (one side only, or Disconnected)
+- Copy the exact settings of existing peerings when raising new ones
+- Spot peerings that show Connected but still block traffic
 - Spot address overlaps before raising a peering request
 - Cover every subscription your account can read in one run
 - Copy the results straight into a ticket or Excel
@@ -34,7 +36,8 @@ It helps:
 | Check everything | Leave the target box empty to check the hub against every VNet you can see |
 | Results table | One row per VNet with Subscription, both link states, Result, Address overlap and Forwarded traffic. Colour coded, with problems sorted to the top |
 | Address overlap | Flags any hub and target ranges that overlap |
-| Forwarded traffic | Shows "Allow forwarded traffic" (Y/N) on each side, so new peerings can match existing ones |
+| Peering settings | Shows Allow access, Allow forwarded traffic, Gateway transit and Use remote gateway (Y/N) on each side, so new peerings can copy the settings of existing ones |
+| Setting issues | Flags settings that block traffic (Allow access off) or invalid gateway combinations, and highlights the row in orange |
 | Summary | The status bar shows how many VNets fall into each Result |
 | Filter | Type in the filter box and only matching rows stay visible, for example `NOT PEERED` or `VNETUAT` |
 | Copy a single value | Double-click any cell to copy just that value, or right-click for a menu: copy the cell, the whole row, or every value in that column |
@@ -52,7 +55,7 @@ A peering is always **two separate links**, one in each direction (hub -> VNet a
 
 | Result | Colour | Meaning | Common cause | Fix |
 |---|---|---|---|---|
-| OK | Green | Both links exist and are Connected | - | Nothing to do |
+| OK | Green (orange if a setting issue is found) | Both links exist and are Connected | - | Nothing to do |
 | ONE-SIDED | Yellow | Only one of the two links exists. The existing side usually shows "Initiated" (waiting for the other half) | Only one side was created, or one side was deleted | Create the missing link |
 | NOT CONNECTED | Yellow | Both links exist, but at least one is not Connected (usually "Disconnected") | One side was deleted and recreated, so the old link on the other side no longer pairs with it | Delete the broken link(s) and recreate them |
 | NOT PEERED | Red | No link on either side | Peering was never set up | Create both links |
@@ -71,7 +74,23 @@ Other columns:
 | Hub -> VNet | State of the link on the hub side. `MISSING` means that link doesn't exist |
 | VNet -> Hub | State of the link on the target side. `MISSING` means that link doesn't exist |
 | Address overlap | Hub and target ranges that overlap. Azure won't allow a peering between overlapping VNets, so fix the address space first |
-| Fwd traffic (hub/vnet) | "Allow forwarded traffic" on each link. Only needed when traffic is relayed through another VNet (for example via a firewall). `-` means the link doesn't exist |
+| Access (hub/vnet) | "Allow virtual network access" on each link. If `N`, the peering can show Connected but traffic is blocked |
+| Fwd traffic (hub/vnet) | "Allow forwarded traffic" on each link. Only needed when traffic is relayed through another VNet (for example via a firewall) |
+| GW transit (hub/vnet) | "Allow gateway or route server transit". Lets the other VNet use this VNet's VPN/ExpressRoute gateway or route server |
+| Remote GW (hub/vnet) | "Use remote virtual network's gateway or route server". This VNet sends traffic through the other VNet's gateway. Needs GW transit `Y` on the other side |
+| Issues | Problems found in the settings (see below). Empty means the settings look fine |
+
+`-` in any setting column means that link doesn't exist.
+
+**Setting issues flagged** (only when both links exist):
+
+| Issue | Why it matters |
+|---|---|
+| Allow access OFF on hub or VNet side | Peering looks Connected but traffic is blocked |
+| Hub or VNet uses remote gateway, but the other side has gateway transit OFF | Invalid. Azure needs gateway transit enabled on the side that owns the gateway |
+| Both sides use remote gateway | Invalid. Only one side can use the other's gateway |
+
+Rows with an issue are highlighted in **orange**, and the status bar shows a SETTING ISSUES count.
 
 ---
 
