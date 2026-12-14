@@ -11,8 +11,8 @@ It is a desktop window (GUI) where you paste VNet names and get a colour-coded r
 It replaces the manual workflow of opening each VNet's Peerings blade in the Portal, or running Resource Graph queries and comparing the results by eye.
 
 ## Download
-Get the latest version from [Releases](https://github.com/Darren1402/public-tools/releases?q=vnet-peering-check&expanded=true):
-- Desktop window (Windows, macOS, Linux): `vnet_peering_check_gui.py`
+Get the latest version from [Releases](https://github.com/Darren1402/public-tools/releases?q=vnet-peering-checker&expanded=true):
+- Desktop window (Windows, macOS, Linux): `vnet_peering_checker_gui.py`
 
 ## Use Case
 This is designed for tickets that need VNet peering, for example connecting a management VNet to many application VNets, without clicking through the Portal one VNet at a time.
@@ -134,8 +134,8 @@ Documents/
 │   └── my-project/
 ├── Scripts/
 │   ├── nsg-lookup/
-│   └── vnet-peering-check/
-│       ├── vnet_peering_check_gui.py
+│   └── vnet-peering-checker/
+│       ├── vnet_peering_checker_gui.py
 │       └── README.md
 ```
 
@@ -143,14 +143,14 @@ Documents/
 
 ## Usage
 
-> **Windows:** type `python` instead of `python3`, for example `python vnet_peering_check_gui.py`. On macOS and Linux, use `python3`.
+> **Windows:** type `python` instead of `python3`, for example `python vnet_peering_checker_gui.py`. On macOS and Linux, use `python3`.
 
 ```bash
 # macOS / Linux
-python3 vnet_peering_check_gui.py
+python3 vnet_peering_checker_gui.py
 
 # Windows
-python vnet_peering_check_gui.py
+python vnet_peering_checker_gui.py
 ```
 
 1. The window opens. The version you are running is shown in the title bar.
@@ -173,7 +173,7 @@ Keyboard shortcuts:
 ---
 
 ## Changelog
-See [Releases](https://github.com/Darren1402/public-tools/releases?q=vnet-peering-check&expanded=true) for version history.
+See [Releases](https://github.com/Darren1402/public-tools/releases?q=vnet-peering-checker&expanded=true) for version history.
 
 ---
 
