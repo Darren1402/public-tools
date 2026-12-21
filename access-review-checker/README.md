@@ -53,7 +53,7 @@ To check a file:
 2. Check against Azure
 3. Save check result
 
-To generate your own access file, click **Generate my access file**. If a file is already chosen, it is checked at the same time. Click **Export access file** to save it again later.
+To generate your own access file, click **Generate my access file**, then **Export access file** to save it. If a file is already chosen, it is checked at the same time.
 
 The file should look like this:
 
