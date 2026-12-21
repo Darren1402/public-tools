@@ -23,7 +23,7 @@ Requires: Python 3 with tkinter, Azure CLI logged in (az login). No pip installs
 Run: python access_review_checker.py   (or rename to .pyw and double-click on Windows)
 """
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 APP_NAME = "Access Review Checker"
 
 import base64
@@ -303,7 +303,7 @@ def save_report(result, path):
 def main():
     try:
         import tkinter as tk
-        from tkinter import ttk, filedialog, messagebox
+        from tkinter import ttk, filedialog, messagebox, font as tkfont
     except ImportError:
         raise SystemExit("tkinter is not available in this Python install.")
 
@@ -350,10 +350,12 @@ def main():
     table = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", selectmode="extended")
     for name, title, width in columns:
         table.heading(name, text=title, anchor="w")
-        table.column(name, width=width, stretch=name == "rg")
+        table.column(name, width=width, minwidth=60, stretch=name == "via")
     bar_y = ttk.Scrollbar(frame, orient="vertical", command=table.yview)
-    table.configure(yscrollcommand=bar_y.set)
+    bar_x = ttk.Scrollbar(frame, orient="horizontal", command=table.xview)
+    table.configure(yscrollcommand=bar_y.set, xscrollcommand=bar_x.set)
     bar_y.pack(side="right", fill="y")
+    bar_x.pack(side="bottom", fill="x")
     table.pack(fill="both", expand=True)
     table.tag_configure(IN_AZURE, background="#ffffff", foreground="#202124")
     table.tag_configure(OK, background="#e6f4ea", foreground="#202124")
@@ -440,6 +442,13 @@ def main():
     def set_banner(text, colour="#e8eaed"):
         banner.configure(text=text, bg=colour)
 
+    def fit_columns():
+        """Widens each column to its longest value. Drag the dividers to change it."""
+        measure = tkfont.nametofont("TkDefaultFont").measure
+        for name, title, _ in columns:
+            longest = max([measure(table.set(i, name)) for i in table.get_children()] + [measure(title) + 10])
+            table.column(name, width=min(longest + 24, 620))
+
     def clear():
         state["result"] = None
         table.delete(*table.get_children())
@@ -495,6 +504,7 @@ def main():
             table.insert("", "end", tags=(row["status"],),
                          values=(row["status"], row["role"],
                                  *split_scope(row["scope"], result["sub_names"]), row["via"]))
+        fit_columns()
         good, text = verdict(result)
         set_banner(text, "#ceead6" if good else "#feefc3")
         name = f"Name in file: {', '.join(result['names'])}    " if result["file"] else ""
