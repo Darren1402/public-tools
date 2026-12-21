@@ -2,34 +2,28 @@
 
 ![Python 3](https://img.shields.io/badge/python-3-blue)
 
-Compares a monthly Azure access file with the access your own login has in Azure right now, so you can check it before you acknowledge it.
+## Overview
+
+Compares a monthly Azure access file with the access your own login has in Azure right now.
 
 Read-only. It does not change anything in Azure.
 
-## Requirements
+## Download
 
-- Python 3 with tkinter (no pip installs)
-- Azure CLI, logged in with `az login`
+Get the latest version from [Releases](../../releases).
 
-## How to run
+## Use Case
 
-**Windows:** rename the file to `access_review_checker.pyw` and double-click it.
+You receive a file every month listing your Azure access and have to acknowledge it. This script tells you whether the file is right before you do.
 
-**Mac:** `python3 access_review_checker.py`
+## Features
 
-Then:
-
-1. Choose the access file (CSV or text)
-2. Check against Azure
-3. Save the report (CSV, opens in Excel)
-
-## File format
-
-```
-DisplayName        : Your Name
-RoleDefinitionName : Reader
-Scope              : /subscriptions/00000000-0000-0000-0000-000000000000
-```
+| Feature | Description |
+|---|---|
+| Compare | Checks every role and scope in the file against Azure |
+| Direct or group | Shows whether you have the access directly or through a group |
+| Copy | Double-click a cell, right-click for more, or select rows and press Ctrl+C (Cmd+C on Mac) |
+| Save report | Saves the full result as a CSV that opens in Excel |
 
 ## Results
 
@@ -39,14 +33,40 @@ Scope              : /subscriptions/00000000-0000-0000-0000-000000000000
 | NOT IN AZURE | In the file, but Azure does not show it |
 | NOT IN FILE | You have it in Azure, but the file does not list it |
 
-The "How you have it" column shows whether access is direct or through a group.
+## Prerequisites
 
-## Not checked
+- Python 3 with tkinter (no pip installs)
+- Azure CLI, logged in with `az login`
+
+## Usage
+
+**Windows:** rename the file to `access_review_checker.pyw` and double-click it.
+
+**Mac:** `python3 access_review_checker.py`
+
+1. Choose the access file (CSV or text)
+2. Check against Azure
+3. Save the report
+
+The file should look like this:
+
+```
+DisplayName        : Your Name
+RoleDefinitionName : Reader
+Scope              : /subscriptions/00000000-0000-0000-0000-000000000000
+```
+
+## Changelog
+
+See [Releases](../../releases).
+
+## Notes
+
+Not checked:
 
 - Subscriptions that are not in the file (their names are listed)
 - PIM roles that are eligible but not activated
 
-## Changelog
+## Author
 
-### v0.1.0
-- First version. Not yet tested against a live Azure environment.
+Darren1402
