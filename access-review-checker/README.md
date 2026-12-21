@@ -6,6 +6,8 @@
 
 Compares a monthly Azure access file with the access your own login has in Azure right now.
 
+It can also generate your own access file from Azure in the same format.
+
 Read-only. It does not change anything in Azure.
 
 ## Download
@@ -21,9 +23,10 @@ You receive a file every month listing your Azure access and have to acknowledge
 | Feature | Description |
 |---|---|
 | Compare | Checks every role and scope in the file against Azure |
+| Generate | Creates your access file from Azure, across every subscription your login can read |
 | Direct or group | Shows whether you have the access directly or through a group |
 | Copy | Double-click a cell, right-click for more, or select rows and press Ctrl+C (Cmd+C on Mac) |
-| Save report | Saves the full result as a CSV that opens in Excel |
+| Save check result | Saves the full comparison as a CSV that opens in Excel |
 
 ## Results
 
@@ -44,9 +47,13 @@ You receive a file every month listing your Azure access and have to acknowledge
 
 **Mac:** `python3 access_review_checker.py`
 
+To check a file:
+
 1. Choose the access file (CSV or text)
 2. Check against Azure
-3. Save the report
+3. Save check result
+
+To generate your own access file, click **Generate my access file**. If a file is already chosen, it is checked at the same time.
 
 The file should look like this:
 
@@ -62,9 +69,12 @@ See [Releases](../../releases).
 
 ## Notes
 
+A generated file always matches Azure at the time it was made. Do not use it in place of the file you are asked to acknowledge.
+
 Not checked:
 
 - Subscriptions that are not in the file (their names are listed)
+- Subscriptions in another tenant
 - PIM roles that are eligible but not activated
 
 ## Author
