@@ -23,7 +23,7 @@ Requires: Python 3 with tkinter, Azure CLI logged in (az login). No pip installs
 Run: python access_review_checker.py   (or rename to .pyw and double-click on Windows)
 """
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 APP_NAME = "Access Review Checker"
 
 import base64
@@ -517,7 +517,8 @@ def main():
             lines.append("Your login also sees subscriptions the monthly file does not cover (not checked): "
                          + ", ".join(result["other_subs"]))
         if result["generated"] is not None:
-            lines.append(f"Access file covers: {', '.join(result['generated_subs'])}")
+            lines.append(f"Access file ready, click 'Export access file' to save it. "
+                         f"Covers: {', '.join(result['generated_subs'])}")
             if result["unread_subs"]:
                 lines.append(f"Not in access file (could not be read): {', '.join(result['unread_subs'])}")
         details.configure(text="\n".join(lines))
@@ -525,7 +526,6 @@ def main():
         if result["generated"] is not None:
             state["generated"] = result            # kept until the next Generate
             export_button.configure(state="normal")
-            root.after(50, lambda: save_generated(result))
 
     def save():
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
