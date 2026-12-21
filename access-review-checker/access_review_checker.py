@@ -9,6 +9,8 @@ with the access your own login really has in Azure right now.
   NOT IN AZURE   in the file, but Azure does not show it (file is outdated)
   NOT IN FILE    you have it in Azure, but the file does not list it
 
+It can also generate your own access file from Azure, in the same format.
+
 Read-only. Azure commands used:
   az account show / az account list / az ad signed-in-user show
   az role assignment list
@@ -21,7 +23,7 @@ Requires: Python 3 with tkinter, Azure CLI logged in (az login). No pip installs
 Run: python access_review_checker.py   (or rename to .pyw and double-click on Windows)
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 APP_NAME = "Access Review Checker"
 
 import base64
@@ -40,7 +42,8 @@ IS_WINDOWS = sys.platform.startswith("win")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 OK, NOT_IN_AZURE, NOT_IN_FILE = "OK", "NOT IN AZURE", "NOT IN FILE"
-SORT_ORDER = {NOT_IN_FILE: 0, NOT_IN_AZURE: 1, OK: 2}
+IN_AZURE = "IN AZURE"                              # generated without a file to compare
+SORT_ORDER = {NOT_IN_FILE: 0, NOT_IN_AZURE: 1, OK: 2, IN_AZURE: 3}
 FIELDS = {"displayname": "name", "roledefinitionname": "role", "scope": "scope"}
 
 
@@ -132,23 +135,24 @@ def az(*args):
     return json.loads(out) if out else None
 
 
-def my_object_id():
+def who_am_i():
+    """Returns (object ID, display name) of the logged-in account."""
     try:
-        found = (az("ad", "signed-in-user", "show") or {}).get("id")
-        if found:
-            return found
+        user = az("ad", "signed-in-user", "show") or {}
+        if user.get("id"):
+            return user["id"], user.get("displayName")
     except CheckError:
         pass                                       # Graph can be blocked, use the login token
     token = (az("account", "get-access-token") or {}).get("accessToken", "")
     try:
         payload = token.split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        return claims["oid"]
+        return claims["oid"], claims.get("name")
     except (IndexError, KeyError, ValueError):
         raise CheckError("Could not work out your Azure object ID from this login.")
 
 
-def azure_access(object_id, subscription_id):
+def azure_access(object_id, my_name, subscription_id):
     """All role assignments for this login: direct, plus those through groups."""
     rows = az("role", "assignment", "list", "--assignee", object_id, "--all",
               "--include-groups", "--subscription", subscription_id) or []
@@ -159,6 +163,7 @@ def azure_access(object_id, subscription_id):
         access.append({
             "role": row.get("roleDefinitionName") or row.get("roleDefinitionId") or "(unknown role)",
             "scope": row.get("scope") or "",
+            "name": my_name if direct else group,
             "via": "Direct" if direct else f"Group: {group}",
         })
     return access
@@ -191,37 +196,69 @@ def compare(file_entries, azure_entries):
     return sorted(rows, key=lambda r: (SORT_ORDER[r["status"]], r["scope"].lower(), r["role"].lower()))
 
 
-def run_check(path, progress=lambda text: None):
-    entries = parse_file(path)
-    subs = sorted({s for s in (subscription_of(e["scope"]) for e in entries) if s})
-    if not subs:
+def run(path=None, generate=False, progress=lambda text: None):
+    """Checks the file at path (if given). With generate, also reads every subscription."""
+    entries = parse_file(path) if path else []
+    file_subs = sorted({s for s in (subscription_of(e["scope"]) for e in entries) if s})
+    if path and not file_subs:
         raise CheckError("No subscription ID found in the file's scopes.")
 
     progress("Checking Azure login...")
-    login = ((az("account", "show") or {}).get("user") or {}).get("name", "unknown")
-    visible = {s["id"].lower(): s.get("name", s["id"]) for s in az("account", "list") or []}
-    hidden = [s for s in subs if s not in visible]
+    account = az("account", "show") or {}
+    login = (account.get("user") or {}).get("name", "unknown")
+    names, readable = {}, []
+    for sub in az("account", "list") or []:
+        names[sub["id"].lower()] = sub.get("name", sub["id"])
+        if sub.get("tenantId") == account.get("tenantId"):   # your ID differs in other tenants
+            readable.append(sub["id"].lower())
+    hidden = [s for s in file_subs if s not in readable]
     if hidden:
         # Stop here: carrying on would wrongly report everything as NOT IN AZURE.
         raise CheckError(f"Logged in as {login}, but this login cannot see subscription:\n"
                          + "\n".join(hidden) + "\n\nCheck you are using the right account (az login).")
 
-    object_id = my_object_id()
-    access = []
-    for sub in subs:
-        progress(f"Reading your access in {visible[sub]}...")
-        access += azure_access(object_id, sub)
+    object_id, my_name = who_am_i()
+    access = {}
+    for sub in (sorted(readable, key=names.get) if generate else file_subs):
+        progress(f"Reading your access in {names[sub]}...")
+        try:
+            access[sub] = azure_access(object_id, my_name or login, sub)
+        except CheckError:
+            if sub in file_subs:
+                raise                              # the check needs this one
+    if generate and not access:
+        raise CheckError("Could not read your access in any subscription.")
 
+    everything = [e for sub in access for e in access[sub]]
+    if path:
+        rows = compare(entries, [e for sub in file_subs for e in access[sub]])
+    else:
+        rows = [{**r, "status": IN_AZURE} for r in compare([], everything)]
     return {
-        "file": os.path.basename(path),
+        "file": os.path.basename(path) if path else None,
         "names": sorted({e["name"] for e in entries}),
         "login": login,
         "checked": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "sub_names": visible,
-        "subs": [visible[s] for s in subs],
-        "other_subs": sorted(name for sid, name in visible.items() if sid not in subs),
-        "rows": compare(entries, access),
+        "sub_names": names,
+        "subs": [names[s] for s in (file_subs if path else access)],
+        "other_subs": sorted(names[s] for s in names if s not in file_subs) if path else [],
+        "generated": everything if generate else None,
+        "generated_subs": [names[s] for s in access],
+        "unread_subs": sorted(names[s] for s in names if s not in access) if generate else [],
+        "rows": rows,
     }
+
+
+def save_access_file(entries, path):
+    """Writes entries in the monthly file's format. Returns how many were written."""
+    unique = {(e["name"], *key_of(e)): e for e in entries}      # management group roles repeat
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        f.write("\r\n")
+        for e in unique.values():
+            f.write(f"DisplayName        : {e['name']}\r\n"
+                    f"RoleDefinitionName : {e['role']}\r\n"
+                    f"Scope              : {e['scope']}\r\n\r\n")
+    return len(unique)
 
 
 def split_scope(scope, sub_names):
@@ -234,6 +271,8 @@ def split_scope(scope, sub_names):
 
 
 def verdict(result):
+    if not result["file"]:
+        return True, f"You have {len(result['rows'])} access entries in Azure."
     counts = {s: sum(r["status"] == s for r in result["rows"]) for s in SORT_ORDER}
     if counts[OK] == len(result["rows"]):
         return True, f"All {counts[OK]} entries match Azure."
@@ -279,13 +318,15 @@ def main():
     top.pack(fill="x")
     pick_button = ttk.Button(top, text="1. Choose file")
     check_button = ttk.Button(top, text="2. Check against Azure", state="disabled")
-    save_button = ttk.Button(top, text="3. Save report", state="disabled")
+    save_button = ttk.Button(top, text="3. Save check result", state="disabled")
     for button in (pick_button, check_button, save_button):
         button.pack(side="left", padx=(0, 8))
+    generate_button = ttk.Button(top, text="Generate my access file")
+    generate_button.pack(side="right")
     file_label = ttk.Label(top, text="No file chosen")
     file_label.pack(side="left", padx=8)
 
-    banner = tk.Label(root, text="Choose the monthly access file to start.", anchor="w",
+    banner = tk.Label(root, text="Choose the monthly access file, or generate your own from Azure.", anchor="w",
                       padx=12, pady=10, bg="#e8eaed", fg="#202124", font=("TkDefaultFont", 12, "bold"))
     banner.pack(fill="x", padx=10)
     details = ttk.Label(root, padding=(12, 6), justify="left", wraplength=1050)
@@ -314,6 +355,7 @@ def main():
     table.configure(yscrollcommand=bar_y.set)
     bar_y.pack(side="right", fill="y")
     table.pack(fill="both", expand=True)
+    table.tag_configure(IN_AZURE, background="#ffffff", foreground="#202124")
     table.tag_configure(OK, background="#e6f4ea", foreground="#202124")
     table.tag_configure(NOT_IN_AZURE, background="#fce8e6", foreground="#202124")
     table.tag_configure(NOT_IN_FILE, background="#fef7e0", foreground="#202124")
@@ -415,20 +457,37 @@ def main():
             clear()
             set_banner("Ready. Click 'Check against Azure'.")
 
-    def worker(path):
+    def worker(path, generate):
         try:
-            messages.put(("done", run_check(path, lambda t: messages.put(("progress", t)))))
+            messages.put(("done", run(path, generate, lambda t: messages.put(("progress", t)))))
         except CheckError as error:
             messages.put(("error", str(error)))
         except Exception as error:                 # never leave the window stuck
             messages.put(("error", f"Unexpected problem: {type(error).__name__}: {error}"))
 
-    def check():
+    def start(generate):
         clear()
-        pick_button.configure(state="disabled")
-        check_button.configure(state="disabled")
-        set_banner("Reading file...")
-        threading.Thread(target=worker, args=(state["path"],), daemon=True).start()
+        for button in (pick_button, check_button, generate_button):
+            button.configure(state="disabled")
+        set_banner("Starting...")
+        threading.Thread(target=worker, args=(state["path"], generate), daemon=True).start()
+
+    def save_generated(result):
+        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
+        path = filedialog.asksaveasfilename(title="Save your access file", defaultextension=".csv",
+                                            initialfile=f"my_access_{stamp}.csv",
+                                            filetypes=[("CSV (opens in Excel)", "*.csv")])
+        if not path:
+            return
+        try:
+            count = save_access_file(result["generated"], path)
+        except OSError as error:
+            messagebox.showerror(APP_NAME, f"Could not save the file:\n{error}")
+            return
+        text = f"Access file saved with {count} entries:\n{path}"
+        if result["unread_subs"]:
+            text += "\n\nNot included (could not be read):\n" + "\n".join(result["unread_subs"])
+        messagebox.showinfo(APP_NAME, text)
 
     def show(result):
         state["result"] = result
@@ -438,14 +497,20 @@ def main():
                                  *split_scope(row["scope"], result["sub_names"]), row["via"]))
         good, text = verdict(result)
         set_banner(text, "#ceead6" if good else "#feefc3")
-        lines = [f"Name in file: {', '.join(result['names'])}    Azure login: {result['login']}    "
-                 f"Checked: {result['checked']}",
+        name = f"Name in file: {', '.join(result['names'])}    " if result["file"] else ""
+        lines = [f"{name}Azure login: {result['login']}    Checked: {result['checked']}",
                  f"Subscription checked: {', '.join(result['subs'])}"]
         if result["other_subs"]:
-            lines.append("Your login also sees subscriptions this file does not cover (not checked): "
+            lines.append("Your login also sees subscriptions the monthly file does not cover (not checked): "
                          + ", ".join(result["other_subs"]))
+        if result["generated"] is not None:
+            lines.append(f"Access file covers: {', '.join(result['generated_subs'])}")
+            if result["unread_subs"]:
+                lines.append(f"Not in access file (could not be read): {', '.join(result['unread_subs'])}")
         details.configure(text="\n".join(lines))
-        save_button.configure(state="normal")
+        save_button.configure(state="normal" if result["file"] else "disabled")
+        if result["generated"] is not None:
+            root.after(50, lambda: save_generated(result))
 
     def save():
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
@@ -466,7 +531,8 @@ def main():
                 set_banner(data)
                 continue
             pick_button.configure(state="normal")
-            check_button.configure(state="normal")
+            generate_button.configure(state="normal")
+            check_button.configure(state="normal" if state["path"] else "disabled")
             if kind == "done":
                 show(data)
             else:
@@ -475,7 +541,8 @@ def main():
         root.after(100, poll)
 
     pick_button.configure(command=choose)
-    check_button.configure(command=check)
+    check_button.configure(command=lambda: start(False))
+    generate_button.configure(command=lambda: start(True))
     save_button.configure(command=save)
     poll()
     root.mainloop()
