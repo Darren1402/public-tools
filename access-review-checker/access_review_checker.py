@@ -23,7 +23,7 @@ Requires: Python 3 with tkinter, Azure CLI logged in (az login). No pip installs
 Run: python access_review_checker.py   (or rename to .pyw and double-click on Windows)
 """
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 APP_NAME = "Access Review Checker"
 
 import base64
@@ -312,7 +312,7 @@ def main():
     root.geometry("1100x600")
     root.minsize(760, 400)
     messages = queue.Queue()
-    state = {"path": None, "result": None}
+    state = {"path": None, "result": None, "generated": None}
 
     top = ttk.Frame(root, padding=10)
     top.pack(fill="x")
@@ -322,7 +322,9 @@ def main():
     for button in (pick_button, check_button, save_button):
         button.pack(side="left", padx=(0, 8))
     generate_button = ttk.Button(top, text="Generate my access file")
-    generate_button.pack(side="right")
+    export_button = ttk.Button(top, text="Export access file", state="disabled")
+    export_button.pack(side="right")
+    generate_button.pack(side="right", padx=(0, 8))
     file_label = ttk.Label(top, text="No file chosen")
     file_label.pack(side="left", padx=8)
 
@@ -476,13 +478,14 @@ def main():
 
     def start(generate):
         clear()
-        for button in (pick_button, check_button, generate_button):
+        for button in (pick_button, check_button, generate_button, export_button):
             button.configure(state="disabled")
         set_banner("Starting...")
         threading.Thread(target=worker, args=(state["path"], generate), daemon=True).start()
 
     def save_generated(result):
-        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
+        stamp = re.sub(r"\D", "", result["checked"])      # when it was read from Azure
+        stamp = f"{stamp[:8]}_{stamp[8:]}"
         path = filedialog.asksaveasfilename(title="Save your access file", defaultextension=".csv",
                                             initialfile=f"my_access_{stamp}.csv",
                                             filetypes=[("CSV (opens in Excel)", "*.csv")])
@@ -520,6 +523,8 @@ def main():
         details.configure(text="\n".join(lines))
         save_button.configure(state="normal" if result["file"] else "disabled")
         if result["generated"] is not None:
+            state["generated"] = result            # kept until the next Generate
+            export_button.configure(state="normal")
             root.after(50, lambda: save_generated(result))
 
     def save():
@@ -542,6 +547,7 @@ def main():
                 continue
             pick_button.configure(state="normal")
             generate_button.configure(state="normal")
+            export_button.configure(state="normal" if state["generated"] else "disabled")
             check_button.configure(state="normal" if state["path"] else "disabled")
             if kind == "done":
                 show(data)
@@ -553,6 +559,7 @@ def main():
     pick_button.configure(command=choose)
     check_button.configure(command=lambda: start(False))
     generate_button.configure(command=lambda: start(True))
+    export_button.configure(command=lambda: save_generated(state["generated"]))
     save_button.configure(command=save)
     poll()
     root.mainloop()
